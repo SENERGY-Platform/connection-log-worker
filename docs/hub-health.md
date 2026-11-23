@@ -31,11 +31,19 @@ minutes. Connection errors to MongoDB are still returned.
 
 One document per hub in `HUB_HEALTH_COLLECTION` (`gatewayhealth`):
 `hub_id` (unique index), `state`, `reasons`, `report`, `report_time`,
-`received`. A report only replaces the stored one if its `received` is not
+`received`, and `cloud_connection_lost` (see below). A report only replaces the stored one if its `received` is not
 older, so out-of-order delivery cannot overwrite a newer state. In batch mode
 only the newest message per hub is written. Inactive hubs are kept in
 `HUB_INACTIVE_COLLECTION` (`hub_inactive`), one document `{hub_id}` each. Hubs that ignore module updates are kept in
 `HUB_IGNORE_MODULE_UPDATES_COLLECTION` (`hub_ignore_module_updates`), same shape.
+
+## Cloud connection losses
+
+`report.cloud_connection.lost_last_hour` is how often the gateway lost its MQTT
+connection to the cloud broker in the last hour. The worker copies it into the
+top-level field `cloud_connection_lost` of the stored document, because the raw
+`report` cannot be queried. Older gateways do not send it; an absent, `null` or
+malformed value leaves the field out and never fails the report.
 
 ## Unhealthy notification
 
@@ -89,7 +97,7 @@ documents.
 
 ## Metrics
 
-With `PROMETHEUS_PORT` set, `/metrics` serves five gauges, read from
+With `PROMETHEUS_PORT` set, `/metrics` serves six gauges, read from
 `gatewayhealth`, `HUB_MODULE_UPDATE_INFO_COLLECTION`, the hub states,
 `HUB_INACTIVE_COLLECTION` and `HUB_IGNORE_MODULE_UPDATES_COLLECTION` on every
 scrape:
@@ -107,6 +115,9 @@ scrape:
   reports are not counted in `0`, `1`, `2`; an inactive hub counts as
   `inactive` whether its report is fresh or stale.
 
+- `connectionlog_worker_hub_cloud_connection_lost{hub_id}`: `cloud_connection_lost`
+  of the stored report, only for reports within `HUB_HEALTH_STALE_AGE`, not for
+  inactive hubs and not if the gateway does not report the value.
 - `connectionlog_worker_hub_modules_outdated{hub_id}`: number of modules whose
   update has been pending for longer than `HUB_MODULE_OUTDATED_AGE`, only for hubs
   with at least one, not for hubs that ignore module updates. Independent of
@@ -117,7 +128,7 @@ scrape:
   health consumer is enabled (`HUB_HEALTH_TOPIC` neither empty nor `-`); otherwise
   no series is exported and `gatewaystate` is not read for it.
 
-Inactive hubs have neither of the two series.
+Inactive hubs have none of the per-hub health series.
 
 A failing Mongo query fails the whole scrape. The platform alert on unhealthy
 hubs is defined in rancher-2-defs on these series; it is independent of the

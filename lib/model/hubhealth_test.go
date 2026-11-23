@@ -142,3 +142,47 @@ func TestParseHubHealthMessageModuleVersions(t *testing.T) {
 		}
 	})
 }
+
+func TestParseHubHealthMessageCloudConnectionLost(t *testing.T) {
+	parse := func(t *testing.T, extra string) HubHealthMessage {
+		t.Helper()
+		raw := `{"hub_id":"h1","time":"2026-10-27T14:00:00Z","report":{"state":1` + extra + `}}`
+		msg, err := ParseHubHealthMessage([]byte(raw))
+		if err != nil {
+			t.Fatalf("the report must be stored whatever cloud_connection holds: %v", err)
+		}
+		return msg
+	}
+
+	t.Run("present", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			extra string
+			want  int
+		}{
+			"count": {`,"cloud_connection":{"lost_last_hour":6}`, 6},
+			"zero":  {`,"cloud_connection":{"lost_last_hour":0,"other":"x"}`, 0},
+		} {
+			if msg := parse(t, tc.extra); msg.CloudConnectionLost == nil || *msg.CloudConnectionLost != tc.want {
+				t.Errorf("%s: unexpected %v", name, msg.CloudConnectionLost)
+			}
+		}
+	})
+
+	t.Run("absent, null and malformed are unknown", func(t *testing.T) {
+		for name, extra := range map[string]string{
+			"no cloud_connection":    ``,
+			"null cloud_connection":  `,"cloud_connection":null`,
+			"no lost_last_hour":      `,"cloud_connection":{}`,
+			"null lost_last_hour":    `,"cloud_connection":{"lost_last_hour":null}`,
+			"string":                 `,"cloud_connection":{"lost_last_hour":"3"}`,
+			"fraction":               `,"cloud_connection":{"lost_last_hour":1.5}`,
+			"object":                 `,"cloud_connection":{"lost_last_hour":{}}`,
+			"cloud_connection list":  `,"cloud_connection":[1]`,
+			"cloud_connection value": `,"cloud_connection":5`,
+		} {
+			if msg := parse(t, extra); msg.CloudConnectionLost != nil {
+				t.Errorf("%s: expected unknown, got %d", name, *msg.CloudConnectionLost)
+			}
+		}
+	})
+}

@@ -42,6 +42,8 @@ type HubHealth struct {
 	Report     bson.M    `json:"report" bson:"report"`
 	ReportTime string    `json:"report_time" bson:"report_time"`
 	Received   time.Time `json:"received" bson:"received"`
+	// CloudConnectionLost is queryable, unlike the raw report; absent if the gateway did not report it.
+	CloudConnectionLost *int `json:"cloud_connection_lost,omitempty" bson:"cloud_connection_lost,omitempty"`
 }
 
 // LogHubHealth stores one health report.
@@ -157,6 +159,8 @@ func toHubHealth(message model.HubHealthMessage) (HubHealth, error) {
 		Report:     report,
 		ReportTime: message.ReportTime,
 		Received:   message.Time.UTC(),
+
+		CloudConnectionLost: message.CloudConnectionLost,
 	}, nil
 }
 

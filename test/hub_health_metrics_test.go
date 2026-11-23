@@ -26,6 +26,7 @@ import (
 
 	"github.com/SENERGY-Platform/connection-log-worker/lib/config"
 	"github.com/SENERGY-Platform/connection-log-worker/lib/controller"
+	"github.com/SENERGY-Platform/connection-log-worker/lib/model"
 	"github.com/SENERGY-Platform/connection-log-worker/test/server"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -38,6 +39,7 @@ const (
 	hubHealthStateMetric      = "connectionlog_worker_hub_health_state"
 	hubHealthStaleStateMetric = "connectionlog_worker_hub_health_stale_state"
 	hubHealthReportsMetric    = "connectionlog_worker_hub_health_reports"
+	hubCloudLostMetric        = "connectionlog_worker_hub_cloud_connection_lost"
 )
 
 func TestHubHealthMetrics(t *testing.T) {
@@ -205,6 +207,74 @@ connectionlog_worker_hub_modules_outdated{hub_id="hub-other"} 1
 		}
 		if n := testutil.CollectAndCount(collector, hubModulesOutdatedMetric); n != 2 {
 			t.Errorf("expected the series back once the flag is removed, got %d", n)
+		}
+	})
+
+	t.Run("cloud connection losses are exported for fresh, active hubs with a known value", func(t *testing.T) {
+		withLost := func(hub string, lost any, age time.Duration) bson.M {
+			doc := report(hub, 1, age)
+			if lost != nil {
+				doc["cloud_connection_lost"] = lost
+			}
+			return doc
+		}
+		reset(t,
+			withLost("hub-flapping", 7, time.Minute),
+			withLost("hub-stable", 0, time.Minute),
+			withLost("hub-unknown", nil, time.Minute),
+			withLost("hub-stale", 9, 20*time.Minute),
+			withLost("hub-inactive", 9, time.Minute),
+		)
+		if _, err := inactive.InsertOne(ctx, bson.M{"hub_id": "hub-inactive"}); err != nil {
+			t.Fatal(err)
+		}
+		expected := `
+# HELP connectionlog_worker_hub_cloud_connection_lost how often the gateway lost its connection to the cloud broker in the last hour, as reported; only reports that are not stale and carry the value, not of inactive hubs
+# TYPE connectionlog_worker_hub_cloud_connection_lost gauge
+connectionlog_worker_hub_cloud_connection_lost{hub_id="hub-flapping"} 7
+connectionlog_worker_hub_cloud_connection_lost{hub_id="hub-stable"} 0
+`
+		if err := testutil.CollectAndCompare(collector, strings.NewReader(expected), hubCloudLostMetric); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("the stored report carries the cloud connection losses as its own field", func(t *testing.T) {
+		reset(t)
+		send := func(hub string, extra string) {
+			t.Helper()
+			raw := `{"hub_id":"` + hub + `","time":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","report":{"state":1` + extra + `}}`
+			msg, err := model.ParseHubHealthMessage([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = control.LogHubHealth(msg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send("hub-reports", `,"cloud_connection":{"lost_last_hour":4}`)
+		send("hub-old-gateway", ``)
+		var doc bson.M
+		if err := healths.FindOne(ctx, bson.M{"hub_id": "hub-reports"}).Decode(&doc); err != nil {
+			t.Fatal(err)
+		}
+		if lost := doc["cloud_connection_lost"]; lost != int32(4) && lost != int64(4) {
+			t.Errorf("unexpected stored value %#v", doc["cloud_connection_lost"])
+		}
+		doc = bson.M{}
+		if err := healths.FindOne(ctx, bson.M{"hub_id": "hub-old-gateway"}).Decode(&doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := doc["cloud_connection_lost"]; ok {
+			t.Errorf("expected no field for a gateway that does not report it, got %#v", doc)
+		}
+		expected := `
+# HELP connectionlog_worker_hub_cloud_connection_lost how often the gateway lost its connection to the cloud broker in the last hour, as reported; only reports that are not stale and carry the value, not of inactive hubs
+# TYPE connectionlog_worker_hub_cloud_connection_lost gauge
+connectionlog_worker_hub_cloud_connection_lost{hub_id="hub-reports"} 4
+`
+		if err := testutil.CollectAndCompare(collector, strings.NewReader(expected), hubCloudLostMetric); err != nil {
+			t.Error(err)
 		}
 	})
 

@@ -72,6 +72,9 @@ type HubHealthMessage struct {
 	// that does not send it, or one that could not read the list) and a malformed one.
 	ModuleVersions      []ModuleVersion `json:"-"`
 	ModuleVersionsKnown bool            `json:"-"`
+
+	// CloudConnectionLost is report.cloud_connection.lost_last_hour; nil if absent, null or malformed.
+	CloudConnectionLost *int `json:"-"`
 }
 
 // ModuleVersion is one entry of report.module_versions. NextVersion is empty if no update is pending.
@@ -110,7 +113,8 @@ func ParseHubHealthMessage(raw []byte) (msg HubHealthMessage, err error) {
 		Reasons []string `json:"reasons"`
 		Time    string   `json:"time"`
 		// raw, so that a malformed list does not cost the whole report
-		ModuleVersions json.RawMessage `json:"module_versions"`
+		ModuleVersions  json.RawMessage `json:"module_versions"`
+		CloudConnection json.RawMessage `json:"cloud_connection"`
 	}
 	if err = json.Unmarshal(msg.Report, &report); err != nil {
 		return msg, errors.New("invalid report.state, report.reasons or report.time")
@@ -123,7 +127,19 @@ func ParseHubHealthMessage(raw []byte) (msg HubHealthMessage, err error) {
 	}
 	msg.State, msg.Reasons, msg.ReportTime = *report.State, report.Reasons, report.Time
 	msg.ModuleVersions, msg.ModuleVersionsKnown = parseModuleVersions(msg.HubId, report.ModuleVersions)
+	msg.CloudConnectionLost = parseCloudConnectionLost(report.CloudConnection)
 	return msg, nil
+}
+
+// parseCloudConnectionLost treats absent, null and malformed values as unknown, so they never fail the report.
+func parseCloudConnectionLost(raw json.RawMessage) *int {
+	var connection struct {
+		LostLastHour *int `json:"lost_last_hour"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &connection) != nil {
+		return nil
+	}
+	return connection.LostLastHour
 }
 
 // parseModuleVersions treats absent, null and malformed lists as unknown and drops entries without an id.

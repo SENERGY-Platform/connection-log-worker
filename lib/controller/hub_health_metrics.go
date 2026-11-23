@@ -53,6 +53,10 @@ var (
 		"connectionlog_worker_hub_health_stale_state",
 		"state of the latest health report per hub (0 undetermined, 1 healthy, 2 unhealthy); only reports that are stale, not of inactive hubs",
 		[]string{"hub_id"}, nil)
+	hubCloudConnectionLostDesc = prometheus.NewDesc(
+		"connectionlog_worker_hub_cloud_connection_lost",
+		"how often the gateway lost its connection to the cloud broker in the last hour, as reported; only reports that are not stale and carry the value, not of inactive hubs",
+		[]string{"hub_id"}, nil)
 	hubHealthReportsDesc = prometheus.NewDesc(
 		"connectionlog_worker_hub_health_reports",
 		"number of stored hub health reports by state (0, 1, 2), \"stale\" and \"inactive\"; the last two are not counted in 0, 1, 2",
@@ -102,6 +106,7 @@ type hubHealthCollector struct {
 func (this *hubHealthCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- hubHealthStateDesc
 	ch <- hubHealthStaleStateDesc
+	ch <- hubCloudConnectionLostDesc
 	ch <- hubHealthReportsDesc
 	ch <- hubModulesOutdatedDesc
 	ch <- hubHealthMissingDesc
@@ -114,6 +119,7 @@ func (this *hubHealthCollector) Collect(ch chan<- prometheus.Metric) {
 		this.controller.config.GetLogger().Error("unable to collect hub health metrics")
 		ch <- prometheus.NewInvalidMetric(hubHealthStateDesc, err)
 		ch <- prometheus.NewInvalidMetric(hubHealthStaleStateDesc, err)
+		ch <- prometheus.NewInvalidMetric(hubCloudConnectionLostDesc, err)
 		ch <- prometheus.NewInvalidMetric(hubHealthReportsDesc, err)
 		ch <- prometheus.NewInvalidMetric(hubModulesOutdatedDesc, err)
 		ch <- prometheus.NewInvalidMetric(hubHealthMissingDesc, err)
@@ -140,6 +146,9 @@ func (this *hubHealthCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 		counts[strconv.Itoa(report.State)]++
 		ch <- prometheus.MustNewConstMetric(hubHealthStateDesc, prometheus.GaugeValue, float64(report.State), report.HubId)
+		if report.CloudConnectionLost != nil {
+			ch <- prometheus.MustNewConstMetric(hubCloudConnectionLostDesc, prometheus.GaugeValue, float64(*report.CloudConnectionLost), report.HubId)
+		}
 	}
 	for label, count := range counts {
 		ch <- prometheus.MustNewConstMetric(hubHealthReportsDesc, prometheus.GaugeValue, float64(count), label)
@@ -174,7 +183,7 @@ func (this *Controller) getHubHealthMetricData() (data hubHealthMetricData, err 
 	ctx, cancel := context.WithTimeout(context.Background(), hubHealthMetricsTimeout)
 	defer cancel()
 	now := time.Now()
-	opts := options.Find().SetProjection(bson.M{"_id": 0, "hub_id": 1, "state": 1, "received": 1})
+	opts := options.Find().SetProjection(bson.M{"_id": 0, "hub_id": 1, "state": 1, "received": 1, "cloud_connection_lost": 1})
 	cursor, err := this.getHubHealthCollection().Find(ctx, bson.M{}, opts)
 	if err != nil {
 		return data, err
