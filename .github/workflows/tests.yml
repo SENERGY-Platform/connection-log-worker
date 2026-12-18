@@ -1,0 +1,23 @@
+name: Tests
+# Called by the Dependabot automation only: ci.yml already tests every push.
+on:
+  workflow_call:
+jobs:
+  test:
+    # mongo:8.0 refuses to start on the Ubuntu 26.04 runner kernel (SERVER-136848)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build
+        run: go build -v ./...
+
+      - name: Test
+        run: go test -short -v -timeout 80m ./...
