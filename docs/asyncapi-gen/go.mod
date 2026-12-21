@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/SENERGY-Platform/connection-log-worker v0.0.0-00010101000000-000000000000
-	github.com/swaggest/go-asyncapi v0.8.0
+	github.com/swaggest/go-asyncapi v0.9.0
 )
 
 require (
@@ -36,8 +36,8 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/rogpeppe/go-internal v1.10.0 // indirect
-	github.com/swaggest/jsonschema-go v0.3.39 // indirect
-	github.com/swaggest/refl v1.1.0 // indirect
+	github.com/swaggest/jsonschema-go v0.3.79 // indirect
+	github.com/swaggest/refl v1.4.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.2 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.10.1 // indirect
